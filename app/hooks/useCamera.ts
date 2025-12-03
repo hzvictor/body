@@ -46,22 +46,33 @@ export function useCamera(): UseCameraReturn {
       setStream(mediaStream);
       video.srcObject = mediaStream;
 
+      // 先调用 play，再等待数据加载
+      const playPromise = video.play();
+
       // 等待视频可播放
       await new Promise<void>((resolve, reject) => {
+        let resolved = false;
         const cleanup = () => {
           video.onloadeddata = null;
           video.onerror = null;
+          video.oncanplay = null;
         };
 
-        if (video.readyState >= 2) {
-          resolve();
-          return;
-        }
-
-        video.onloadeddata = () => {
+        const done = () => {
+          if (resolved) return;
+          resolved = true;
           cleanup();
           resolve();
         };
+
+        // 已经准备好
+        if (video.readyState >= 2) {
+          done();
+          return;
+        }
+
+        video.onloadeddata = done;
+        video.oncanplay = done;
 
         video.onerror = () => {
           cleanup();
@@ -69,12 +80,17 @@ export function useCamera(): UseCameraReturn {
         };
 
         setTimeout(() => {
-          cleanup();
-          reject(new Error("视频流加载超时"));
-        }, 8000);
+          // 超时但如果视频已经在播放，认为成功
+          if (video.readyState >= 2 || !video.paused) {
+            done();
+          } else {
+            cleanup();
+            reject(new Error("视频流加载超时"));
+          }
+        }, 10000);
       });
 
-      await video.play();
+      await playPromise;
       setStatus("active");
     } catch (err) {
       console.error("无法开启摄像头", err);

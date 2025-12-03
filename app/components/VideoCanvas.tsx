@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCamera } from "../hooks/useCamera";
 import type { Recognizers } from "../hooks/useRecognizers";
 import type { ModelEnableState, HandInfo, RecognitionResults } from "../types";
@@ -24,17 +24,21 @@ export function VideoCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastVideoTimeRef = useRef(-1);
   const animationIdRef = useRef<number | null>(null);
-  const statusRef = useRef("初始化中...");
+  const [status, setStatus] = useState("初始化中...");
   const effectManagerRef = useRef(getEffectManager());
   const effectsLoadedRef = useRef(false);
+  const gestureErrorRef = useRef(0);
+  const faceErrorRef = useRef(0);
+  const poseErrorRef = useRef(0);
 
-  // 状态消息
-  const getStatusMessage = useCallback(() => {
-    if (cameraError) return cameraError;
-    if (!cameraReady) return "请求摄像头权限中...";
-    if (!recognizersReady) return "加载识别模型中...";
-    return statusRef.current;
-  }, [cameraReady, cameraError, recognizersReady]);
+  // 计算状态消息
+  const statusMessage = cameraError
+    ? cameraError
+    : !cameraReady
+      ? "请求摄像头权限中..."
+      : !recognizersReady
+        ? "加载识别模型中..."
+        : status;
 
   // 加载特效
   useEffect(() => {
@@ -96,20 +100,43 @@ export function VideoCanvas({
         const now = performance.now();
 
         // 执行识别
-        const results: RecognitionResults = {
-          gesture:
-            enableState.gesture && recognizers.gesture
-              ? recognizers.gesture.recognizeForVideo(video, now)
-              : null,
-          face:
-            enableState.face && recognizers.face
-              ? recognizers.face.detectForVideo(video, now)
-              : null,
-          pose:
-            enableState.pose && recognizers.pose
-              ? recognizers.pose.detectForVideo(video, now)
-              : null,
-        };
+        const results: RecognitionResults = { gesture: null, face: null, pose: null };
+
+        if (enableState.gesture && recognizers.gesture) {
+          try {
+            results.gesture = recognizers.gesture.recognizeForVideo(video, now);
+            gestureErrorRef.current = 0;
+          } catch (err) {
+            gestureErrorRef.current += 1;
+            if (gestureErrorRef.current <= 3) {
+              console.error("手势推理失败", err);
+            }
+          }
+        }
+
+        if (enableState.face && recognizers.face) {
+          try {
+            results.face = recognizers.face.detectForVideo(video, now);
+            faceErrorRef.current = 0;
+          } catch (err) {
+            faceErrorRef.current += 1;
+            if (faceErrorRef.current <= 3) {
+              console.error("人脸推理失败", err);
+            }
+          }
+        }
+
+        if (enableState.pose && recognizers.pose) {
+          try {
+            results.pose = recognizers.pose.detectForVideo(video, now);
+            poseErrorRef.current = 0;
+          } catch (err) {
+            poseErrorRef.current += 1;
+            if (poseErrorRef.current <= 3) {
+              console.error("身体推理失败", err);
+            }
+          }
+        }
 
         // 提取手部信息
         const hands: HandInfo[] = [];
@@ -139,9 +166,9 @@ export function VideoCanvas({
           drawPose(landmarks, ctx, width, height)
         );
 
-        // 更新并绘制特效
-        effectManagerRef.current.update(hands, width, height);
-        effectManagerRef.current.render(ctx);
+        // 更新并绘制特效（左下角）
+        effectManagerRef.current.update(hands);
+        effectManagerRef.current.render(ctx, width, height);
 
         ctx.restore();
 
@@ -163,15 +190,16 @@ export function VideoCanvas({
         if (results.pose?.landmarks?.length) {
           lines.push(`身体：${results.pose.landmarks.length} 个`);
         }
-        statusRef.current =
+        const newStatus =
           lines.join(" · ") || "把手掌/人脸/身体对准摄像头，就能看到骨架连线";
+        setStatus(newStatus);
 
         consecutiveErrors = 0;
       } catch (error) {
         console.error("识别失败", error);
         consecutiveErrors += 1;
         if (consecutiveErrors > 20) {
-          statusRef.current = "推理多次失败，请刷新页面";
+          setStatus("推理多次失败，请刷新页面");
           return;
         }
       }
@@ -203,7 +231,7 @@ export function VideoCanvas({
         ref={canvasRef}
         className="absolute inset-0 h-full w-full object-cover pointer-events-none"
       />
-      <StatusBar message={getStatusMessage()} />
+      <StatusBar message={statusMessage} />
     </div>
   );
 }

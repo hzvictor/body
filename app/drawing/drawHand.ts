@@ -28,13 +28,10 @@ export function drawHand(
   ctx.strokeStyle = opts.lineColor!;
   ctx.lineWidth = opts.lineWidth!;
 
-  HandLandmarker.HAND_CONNECTIONS.forEach((connection) => {
-    const start =
-      (connection as { start?: number; end?: number }).start ??
-      (connection as number[])[0];
-    const end =
-      (connection as { start?: number; end?: number }).end ??
-      (connection as number[])[1];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (HandLandmarker.HAND_CONNECTIONS as any[]).forEach((connection) => {
+    const start = connection.start ?? connection[0];
+    const end = connection.end ?? connection[1];
     const from = landmarks[start];
     const to = landmarks[end];
     if (!from || !to) return;

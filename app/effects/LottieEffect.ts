@@ -1,15 +1,16 @@
 import lottie, { type AnimationItem } from "lottie-web";
 import type { LottieEffectConfig } from "../types";
 
+export type PlayDirection = "forward" | "backward" | "none";
+
 export interface LottieEffectInstance {
   config: LottieEffectConfig;
   animation: AnimationItem | null;
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
+  container: HTMLDivElement;
+  canvas: HTMLCanvasElement | null;
   loaded: boolean;
-  active: boolean;
-  position: { x: number; y: number };
-  progress: number;
+  currentDirection: PlayDirection;
+  currentFrame: number;
 }
 
 export class LottieEffect {
@@ -21,105 +22,116 @@ export class LottieEffect {
   }
 
   async load(): Promise<void> {
-    // 创建离屏 canvas
-    const canvas = document.createElement("canvas");
-    canvas.width = this.size;
-    canvas.height = this.size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("无法创建 canvas context");
-
-    // 创建容器给 lottie
+    // 创建隐藏的容器
     const container = document.createElement("div");
     container.style.width = `${this.size}px`;
     container.style.height = `${this.size}px`;
-    container.style.position = "absolute";
+    container.style.position = "fixed";
     container.style.left = "-9999px";
+    container.style.top = "-9999px";
+    container.style.pointerEvents = "none";
     document.body.appendChild(container);
 
     return new Promise((resolve, reject) => {
       const animation = lottie.loadAnimation({
         container,
         renderer: "canvas",
-        loop: this.config.loop ?? false,
+        loop: false,
         autoplay: false,
         path: this.config.asset,
-        rendererSettings: {
-          context: ctx,
-          clearCanvas: true,
-        },
       });
 
       animation.addEventListener("DOMLoaded", () => {
+        const canvas = container.querySelector("canvas");
+
         this.instance = {
           config: this.config,
           animation,
+          container,
           canvas,
-          ctx,
           loaded: true,
-          active: false,
-          position: { x: 0, y: 0 },
-          progress: 0,
+          currentDirection: "none",
+          currentFrame: 0,
         };
+
+        // 初始停在第 0 帧
+        animation.goToAndStop(0, true);
+
+        console.log(`特效 ${this.config.id} 加载成功，总帧数: ${animation.totalFrames}`);
         resolve();
       });
 
-      animation.addEventListener("error", () => {
+      animation.addEventListener("error", (err) => {
+        console.error(`加载 Lottie 动画失败: ${this.config.asset}`, err);
         reject(new Error(`加载 Lottie 动画失败: ${this.config.asset}`));
       });
+
+      setTimeout(() => {
+        if (!this.instance?.loaded) {
+          reject(new Error(`加载 Lottie 动画超时: ${this.config.asset}`));
+        }
+      }, 10000);
     });
   }
 
-  // 设置动画进度 (0-1)
-  setProgress(progress: number): void {
+  // 设置播放方向
+  setDirection(direction: PlayDirection): void {
     if (!this.instance?.animation) return;
-    const totalFrames = this.instance.animation.totalFrames;
-    const frame = Math.floor(progress * (totalFrames - 1));
-    this.instance.animation.goToAndStop(frame, true);
+
+    const anim = this.instance.animation;
+    const prevDirection = this.instance.currentDirection;
+
+    if (direction === prevDirection) return;
+
+    this.instance.currentDirection = direction;
+
+    if (direction === "forward") {
+      // 正向播放（2倍速）
+      anim.setSpeed(2.5);
+      anim.setDirection(1);
+      anim.play();
+    } else if (direction === "backward") {
+      // 反向播放（3倍速，回收更快）
+      anim.setSpeed(3);
+      anim.setDirection(-1);
+      anim.play();
+    } else {
+      // 暂停
+      anim.pause();
+    }
   }
 
-  // 播放动画
-  play(): void {
-    if (!this.instance?.animation) return;
-    this.instance.active = true;
-    this.instance.animation.goToAndPlay(0, true);
+  // 获取当前帧进度 (0-1)
+  getProgress(): number {
+    if (!this.instance?.animation) return 0;
+    return this.instance.animation.currentFrame / this.instance.animation.totalFrames;
   }
 
-  // 停止动画
-  stop(): void {
-    if (!this.instance?.animation) return;
-    this.instance.active = false;
-    this.instance.animation.stop();
+  // 绘制到主 canvas 的指定位置
+  render(mainCtx: CanvasRenderingContext2D, x: number, y: number): void {
+    if (!this.instance?.loaded || !this.instance.canvas) return;
+
+    try {
+      mainCtx.drawImage(this.instance.canvas, x, y, this.size, this.size);
+    } catch (err) {
+      // 忽略绘制错误
+    }
   }
 
-  // 更新位置
-  updatePosition(x: number, y: number): void {
-    if (!this.instance) return;
-    this.instance.position = {
-      x: x + (this.config.offset?.x || 0),
-      y: y + (this.config.offset?.y || 0),
-    };
+  getSize(): number {
+    return this.size;
   }
 
-  // 绘制到主 canvas
-  render(mainCtx: CanvasRenderingContext2D): void {
-    if (!this.instance?.loaded || !this.instance.active) return;
-
-    const { canvas, position } = this.instance;
-    const drawX = position.x - this.size / 2;
-    const drawY = position.y - this.size / 2;
-
-    mainCtx.drawImage(canvas, drawX, drawY, this.size, this.size);
+  isLoaded(): boolean {
+    return this.instance?.loaded ?? false;
   }
 
-  // 检查是否激活
-  isActive(): boolean {
-    return this.instance?.active ?? false;
-  }
-
-  // 销毁
   destroy(): void {
     if (this.instance?.animation) {
       this.instance.animation.destroy();
+    }
+    if (this.instance?.container) {
+      this.instance.container.remove();
     }
     this.instance = null;
   }

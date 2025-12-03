@@ -1,102 +1,90 @@
-import { LottieEffect } from "./LottieEffect";
-import { gestureEffects, getEffectForGesture } from "../config/effects";
-import type { HandInfo, GestureName } from "../types";
+import { LottieEffect, type PlayDirection } from "./LottieEffect";
+import { flowerEffect } from "../config/effects";
+import type { HandInfo } from "../types";
+
+const FLOWER_COUNT = 10;
 
 export class EffectManager {
-  private effects: Map<string, LottieEffect> = new Map();
-  private activeEffects: Set<string> = new Set();
+  private flowers: LottieEffect[] = [];
   private loaded = false;
 
-  // 预加载所有特效
+  // 预加载特效
   async preload(): Promise<void> {
-    const loadPromises: Promise<void>[] = [];
+    try {
+      const loadPromises: Promise<void>[] = [];
 
-    for (const [gesture, config] of Object.entries(gestureEffects)) {
-      const effect = new LottieEffect(config);
-      this.effects.set(gesture, effect);
-      loadPromises.push(
-        effect.load().catch((err) => {
-          console.warn(`特效 ${gesture} 加载失败:`, err);
-        })
-      );
+      for (let i = 0; i < FLOWER_COUNT; i++) {
+        const flower = new LottieEffect({
+          ...flowerEffect,
+          id: `flower-${i}`,
+          scale: 2, // 2倍大小
+        });
+        this.flowers.push(flower);
+        loadPromises.push(flower.load());
+      }
+
+      await Promise.all(loadPromises);
+      this.loaded = true;
+      console.log(`特效系统加载完成，共 ${FLOWER_COUNT} 朵花`);
+    } catch (err) {
+      console.warn("花朵特效加载失败:", err);
     }
-
-    await Promise.all(loadPromises);
-    this.loaded = true;
-    console.log("特效系统加载完成");
   }
 
   // 根据手势更新特效状态
-  update(hands: HandInfo[], canvasWidth: number, canvasHeight: number): void {
+  update(hands: HandInfo[]): void {
     if (!this.loaded) return;
 
-    // 收集当前检测到的所有手势
-    const currentGestures = new Set<GestureName>();
-    hands.forEach((hand) => {
-      if (hand.gesture !== "None") {
-        currentGestures.add(hand.gesture);
-      }
-    });
+    // 检查手势
+    let hasOpenPalm = false;
+    let hasClosedFist = false;
 
-    // 停用不再匹配的特效
-    for (const activeGesture of this.activeEffects) {
-      if (!currentGestures.has(activeGesture as GestureName)) {
-        const effect = this.effects.get(activeGesture);
-        if (effect) {
-          effect.stop();
-        }
-        this.activeEffects.delete(activeGesture);
-      }
-    }
-
-    // 激活/更新匹配的特效
     for (const hand of hands) {
-      const config = getEffectForGesture(hand.gesture);
-      if (!config) continue;
-
-      const effect = this.effects.get(hand.gesture);
-      if (!effect) continue;
-
-      // 激活特效
-      if (!this.activeEffects.has(hand.gesture)) {
-        effect.play();
-        this.activeEffects.add(hand.gesture);
+      if (hand.gesture === "Open_Palm") {
+        hasOpenPalm = true;
+      } else if (hand.gesture === "Closed_Fist") {
+        hasClosedFist = true;
       }
+    }
 
-      // 更新位置（转换为画布坐标）
-      if (config.follow) {
-        effect.updatePosition(
-          hand.palmCenter.x * canvasWidth,
-          hand.palmCenter.y * canvasHeight
-        );
-      }
+    // 决定播放方向
+    let direction: PlayDirection = "none";
 
-      // 如果配置了用张开程度控制，更新进度
-      if (config.controlByOpenness) {
-        effect.setProgress(hand.openness);
-      }
+    if (hasOpenPalm) {
+      direction = "forward";
+    } else if (hasClosedFist) {
+      direction = "backward";
+    }
+
+    // 同步更新所有花朵
+    for (const flower of this.flowers) {
+      flower.setDirection(direction);
     }
   }
 
-  // 渲染所有激活的特效
-  render(ctx: CanvasRenderingContext2D): void {
-    if (!this.loaded) return;
+  // 渲染特效到屏幕底部
+  render(ctx: CanvasRenderingContext2D, canvasWidth: number, canvasHeight: number): void {
+    if (!this.loaded || this.flowers.length === 0) return;
 
-    for (const gesture of this.activeEffects) {
-      const effect = this.effects.get(gesture);
-      if (effect) {
-        effect.render(ctx);
-      }
+    const flowerSize = this.flowers[0].getSize();
+    const padding = 10;
+    const totalWidth = canvasWidth - padding * 2;
+    const spacing = totalWidth / FLOWER_COUNT;
+
+    // 底部位置
+    const y = canvasHeight - flowerSize - padding;
+
+    for (let i = 0; i < this.flowers.length; i++) {
+      const x = padding + spacing * i + (spacing - flowerSize) / 2;
+      this.flowers[i].render(ctx, x, y);
     }
   }
 
-  // 销毁
   destroy(): void {
-    for (const effect of this.effects.values()) {
-      effect.destroy();
+    for (const flower of this.flowers) {
+      flower.destroy();
     }
-    this.effects.clear();
-    this.activeEffects.clear();
+    this.flowers = [];
   }
 }
 

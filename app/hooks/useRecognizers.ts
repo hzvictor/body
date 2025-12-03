@@ -12,6 +12,7 @@ import {
   LOCAL_WASM,
   MODEL_FALLBACKS,
   RECOGNIZER_CONFIG,
+  USE_GPU,
 } from "../config/models";
 import type { ModelEnableState } from "../types";
 
@@ -31,17 +32,12 @@ export interface UseRecognizersReturn {
   setEnableState: React.Dispatch<React.SetStateAction<ModelEnableState>>;
 }
 
-// 从 localStorage 读取启用状态
-function loadEnableState(): ModelEnableState {
-  if (typeof localStorage === "undefined") {
-    return { gesture: true, face: true, pose: false };
-  }
-  return {
-    gesture: localStorage.getItem("ccq-enable-gesture") !== "false",
-    face: localStorage.getItem("ccq-enable-face") !== "false",
-    pose: localStorage.getItem("ccq-enable-pose") === "true",
-  };
-}
+// 默认启用状态（SSR 和客户端初始值必须一致）
+const DEFAULT_ENABLE_STATE: ModelEnableState = {
+  gesture: true,
+  face: true,
+  pose: false,
+};
 
 // 保存启用状态到 localStorage
 function saveEnableState(state: ModelEnableState) {
@@ -59,11 +55,34 @@ export function useRecognizers(): UseRecognizersReturn {
   });
   const [status, setStatus] = useState<LoadingStatus>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [enableState, setEnableState] = useState<ModelEnableState>(loadEnableState);
+  const [enableState, setEnableState] = useState<ModelEnableState>(DEFAULT_ENABLE_STATE);
   const initRef = useRef(false);
+  const localStorageLoadedRef = useRef(false);
 
-  // 保存启用状态
+  // 从 localStorage 读取（仅客户端，首次挂载后）
   useEffect(() => {
+    if (localStorageLoadedRef.current) return;
+    localStorageLoadedRef.current = true;
+
+    if (typeof localStorage !== "undefined") {
+      const savedGesture = localStorage.getItem("ccq-enable-gesture");
+      const savedFace = localStorage.getItem("ccq-enable-face");
+      const savedPose = localStorage.getItem("ccq-enable-pose");
+
+      // 只在有保存值时更新
+      if (savedGesture !== null || savedFace !== null || savedPose !== null) {
+        setEnableState({
+          gesture: savedGesture !== "false",
+          face: savedFace !== "false",
+          pose: savedPose === "true",
+        });
+      }
+    }
+  }, []);
+
+  // 保存启用状态到 localStorage
+  useEffect(() => {
+    if (!localStorageLoadedRef.current) return; // 等待首次加载完成
     saveEnableState(enableState);
   }, [enableState]);
 
@@ -86,11 +105,17 @@ export function useRecognizers(): UseRecognizersReturn {
         }
 
         // 并行加载所有模型
+        // GPU delegate 配置，如果 GPU 不可用会自动 fallback 到 CPU
+        const delegate = USE_GPU ? "GPU" : "CPU";
+
         const loadGesture = async (): Promise<GestureRecognizer | null> => {
           for (const modelPath of MODEL_FALLBACKS.gesture) {
             try {
               return await GestureRecognizer.createFromOptions(vision, {
-                baseOptions: { modelAssetPath: modelPath },
+                baseOptions: {
+                  modelAssetPath: modelPath,
+                  delegate,
+                },
                 runningMode: "VIDEO",
                 numHands: RECOGNIZER_CONFIG.gesture.numHands,
               });
@@ -105,7 +130,10 @@ export function useRecognizers(): UseRecognizersReturn {
           for (const modelPath of MODEL_FALLBACKS.face) {
             try {
               return await FaceLandmarker.createFromOptions(vision, {
-                baseOptions: { modelAssetPath: modelPath },
+                baseOptions: {
+                  modelAssetPath: modelPath,
+                  delegate,
+                },
                 runningMode: "VIDEO",
                 ...RECOGNIZER_CONFIG.face,
               });
@@ -120,7 +148,10 @@ export function useRecognizers(): UseRecognizersReturn {
           for (const modelPath of MODEL_FALLBACKS.pose) {
             try {
               return await PoseLandmarker.createFromOptions(vision, {
-                baseOptions: { modelAssetPath: modelPath },
+                baseOptions: {
+                  modelAssetPath: modelPath,
+                  delegate,
+                },
                 runningMode: "VIDEO",
                 ...RECOGNIZER_CONFIG.pose,
               });

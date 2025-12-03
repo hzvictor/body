@@ -1,20 +1,19 @@
 import type { LottieEffectConfig } from "../types";
 
-// 手势 → 特效映射配置
-// 后续添加新动画只需在这里配置
+// 花朵特效配置（特殊处理：张开播放，握拳倒放）
+export const flowerEffect: LottieEffectConfig = {
+  id: "flower-bloom",
+  type: "lottie",
+  trigger: { gesture: "Open_Palm" },
+  asset: "/effects/flower.json",
+  follow: false,  // 不跟随手掌
+  position: "fixed",  // 固定位置
+  loop: false,
+  scale: 2,
+};
+
+// 手势 → 特效映射配置（用于其他特效）
 export const gestureEffects: Record<string, LottieEffectConfig> = {
-  Open_Palm: {
-    id: "flower-bloom",
-    type: "lottie",
-    trigger: { gesture: "Open_Palm" },
-    asset: "/effects/flower.json",
-    follow: true,
-    position: "hand",
-    controlByOpenness: true, // 手掌张开程度控制花开程度
-    loop: false,
-    scale: 1.5,
-    offset: { x: 0, y: -30 },
-  },
   // 后续可以添加更多
   // Victory: {
   //   id: "peace-sparkle",
@@ -24,14 +23,6 @@ export const gestureEffects: Record<string, LottieEffectConfig> = {
   //   follow: true,
   //   position: "hand",
   //   loop: true,
-  // },
-  // Thumb_Up: {
-  //   id: "like-effect",
-  //   type: "lottie",
-  //   trigger: { gesture: "Thumb_Up" },
-  //   asset: "/effects/like.json",
-  //   follow: true,
-  //   position: "hand",
   // },
 };
 

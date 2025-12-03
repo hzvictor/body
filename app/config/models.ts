@@ -26,11 +26,11 @@ export const POSE_MODEL = {
   local: "/pose_landmarker.task",
 };
 
-// Fallback 顺序
+// Fallback 顺序（本地优先，远程备用）
 export const MODEL_FALLBACKS = {
-  gesture: [GESTURE_MODEL.remote, GESTURE_MODEL.local],
-  face: [FACE_MODEL.remote, FACE_MODEL.local],
-  pose: [POSE_MODEL.remote, POSE_MODEL.local],
+  gesture: [GESTURE_MODEL.local, GESTURE_MODEL.remote],
+  face: [FACE_MODEL.local, FACE_MODEL.remote],
+  pose: [POSE_MODEL.local, POSE_MODEL.remote],
 };
 
 // 摄像头配置
@@ -60,3 +60,6 @@ export const RECOGNIZER_CONFIG = {
     minTrackingConfidence: 0.5,
   },
 };
+
+// GPU 加速配置
+export const USE_GPU = true;

@@ -30,15 +30,12 @@ export function drawFace(
   ctx.lineWidth = opts.lineWidth!;
 
   const drawConnections = (
-    connections: Array<{ start: number; end: number } | number[]>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    connections: any[]
   ) => {
     connections.forEach((connection) => {
-      const start =
-        (connection as { start?: number; end?: number }).start ??
-        (connection as number[])[0];
-      const end =
-        (connection as { start?: number; end?: number }).end ??
-        (connection as number[])[1];
+      const start = connection.start ?? connection[0];
+      const end = connection.end ?? connection[1];
       const from = landmarks[start];
       const to = landmarks[end];
       if (!from || !to) return;
